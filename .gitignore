@@ -1,0 +1,7 @@
+data/
+node_modules/
+.env*
+
+cloud-dev-data/
+*.zip
+*.tar.gz

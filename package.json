@@ -1,0 +1,14 @@
+{
+  "name": "buglab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test checks.mjs cloud-checks.mjs",
+    "start:cloud": "node hosted-server.mjs"
+  },
+  "dependencies": {
+    "railway": "3.26.0"
+  }
+}
