@@ -39,7 +39,7 @@ Dann http://127.0.0.1:4328 öffnen. Alternativ Start-Buglab.cmd ausführen.
 - Im Ticket den Clone-Befehl kopieren und lokal ausfuehren. Er enthaelt einen auf genau dieses Ticket beschraenkten HTTPS-Token, den Git in origin speichert. Der Token bleibt bis zur Rotation von BUGLAB_GIT_TOKEN gueltig; nicht teilen oder in Tickets/Logs posten.
 - Bug lokal beheben, Aenderungen pruefen, committen und auf main pushen. Es ist keine weitere Git-Anmeldung erforderlich.
 - In Fix-Verifikation den neuen Commit und das Ergebnis der Cloud-Pruefung beobachten. Nicht validierte Regressionstests erfordern manuelle Abnahme.
-- Bei bestehenden Clones den Befehl "Remote aktualisieren" aus dem Ticket im Repository ausfuehren.
+- Bei bestehenden Clones `git remote set-url origin <Clone-URL>` mit der URL aus dem Ticket im Repository ausfuehren.
 
 
 ### Projektverwaltung

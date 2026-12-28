@@ -7,7 +7,8 @@ const p=()=>state.projects.find(x=>x.id===pid),t=()=>p()?.tickets.find(x=>x.id==
 const badge=(v,c='')=>'<span class="pill '+c+'">'+E(v)+'</span>';
 const stat=t=>badge(states[t.status]||'Offen',t.status==='resolved'?'good':t.status==='in_progress'?'warn':'');
 const ref=t=>badge({pending:'Referenzprüfung wartet',validated:'Regressionstest validiert',invalid:'Test nicht validiert',manual:'Manuelle Prüfung'}[t.reference.status],t.reference.status==='validated'?'good':t.reference.status==='invalid'?'bad':'warn');
-const btn=(action,label,cls='secondary',id='')=>'<button class="'+cls+'" data-action="'+action+'" data-id="'+E(id)+'"'+dis()+'>'+E(label)+'</button>';
+const verificationRequests=new Set();
+const btn=(action,label,cls='secondary',id='',disabled=false)=>'<button class="'+cls+'" data-action="'+action+'" data-id="'+E(id)+'"'+(disabled?' disabled':dis())+'>'+E(label)+'</button>';
 function clearDialogError(){
  const box=$('dialogError');box.hidden=true;box.textContent='';
 }
@@ -30,7 +31,7 @@ function workflow(v=null){
  const folder=v?cloneFolder(p(),v):'';
  const clone=v?'<div class="path-box workflow-command"><code>git clone '+E(v.git.url.replace('://','://buglab:••••••••@'))+' '+folder+'</code>'+btn('copy','Clone-Befehl kopieren')+'</div><p class="small-muted">Der kopierte Befehl enth&auml;lt einen privaten Zugangstoken nur f&uuml;r dieses Ticket. Git speichert ihn als Remote-Adresse. Nicht teilen.</p>':'<p>Erstelle ein Ticket und kopiere dort den Clone-Befehl f&uuml;r das separate &Uuml;bungsrepository.</p>';
  const fix=(v?'<div class="path-box workflow-command"><code>cd '+folder+'\ncode .</code></div>':'')+'<p>&Ouml;ffne den geklonten Ordner im Editor und l&ouml;se den Bug anhand der Ticketbeschreibung und Akzeptanzkriterien. Bei Bedarf gibt es Hinweise.</p>';
- const commit=v?'<p>Pr&uuml;fe zuerst deine &Auml;nderungen mit <code>git diff</code>. Danach:</p><div class="path-box workflow-command"><code>git add -A<br>git commit -m "Fix bug"<br>git push origin main</code>'+btn('copy-push','Befehle kopieren')+'</div><p class="small-muted">Kein zus&auml;tzliches Git-Login n&ouml;tig. Bereits geklont? '+btn('copy-remote','Remote aktualisieren','secondary')+'</p>':'<p>&Auml;nderungen committen und auf <code>origin main</code> pushen. Der Clone-Befehl richtet den Git-Zugang automatisch ein.</p>';
+ const commit=v?'<p>Pr&uuml;fe zuerst deine &Auml;nderungen mit <code>git diff</code>. Danach:</p><div class="path-box workflow-command"><code>git add -A<br>git commit -m "Fix bug"<br>git push origin main</code>'+btn('copy-push','Befehle kopieren')+'</div><p class="small-muted">Kein zus&auml;tzliches Git-Login n&ouml;tig.</p>':'<p>&Auml;nderungen committen und auf <code>origin main</code> pushen. Der Clone-Befehl richtet den Git-Zugang automatisch ein.</p>';
  const check='<p>Hier im Ticket unter <strong>Fix-Verifikation</strong> siehst du den neuen Commit und das Pr&uuml;fergebnis. Ein validierter Regressionstest l&auml;uft automatisch in der Cloud. Bei nicht unterst&uuml;tzten Tests pr&uuml;fst du die Akzeptanzkriterien manuell.</p>';
  return '<div class="panel workflow-panel"><div class="panel-head"><div><h2>So l&ouml;st du einen Bug</h2><p>'+ (v?'Folge diesen Schritten f&uuml;r dieses Ticket.':'W&auml;hle oben eine Kategorie und erstelle ein Ticket, um zu starten.')+'</p></div></div><ol class="workflow-steps"><li><div><h3>Repository klonen</h3>'+clone+'</div></li><li><div><h3>Bug fixen</h3>'+fix+'</div></li><li><div><h3>Commit &amp; Push</h3>'+commit+'</div></li><li><div><h3>Fix kontrollieren</h3>'+check+'</div></li></ol></div>';
 }
@@ -46,17 +47,18 @@ const list=(a,tag='ul')=>'<'+tag+'>'+a.map(v=>'<li>'+E(v)+'</li>').join('')+'</'
 function ticketView(x,v){
  const last=v.attempts.at(-1);
  const pending=v.reference.status==='validated'&&v.git.head!==v.git.initial&&v.git.checked!==v.git.head;
- let verification=v.checking?'<div class="notice">'+E(v.checking)+'</div>':pending?'<div class="notice">Neuer Push wartet auf Prüfung.</div>':'';
+ const loading=v.checking||verificationRequests.has(v.id);
+ let verification=loading?'<div class="notice verification-progress" role="status"><span class="spinner" aria-hidden="true"></span>'+E(v.checking||'Bitte warten …')+'</div>':pending?'<div class="notice">Neuer Push wartet auf Prüfung.</div>':'';
  if(v.reference.status==='validated')verification+='<div class="check-row"><span>Original</span>'+badge('Bestanden','good')+'</div><div class="check-row"><span>Bug-Version</span>'+badge('Fehler erkannt','good')+'</div>';
  else if(v.reference.status==='manual'&&x.capabilities?.unit)verification+='<div class="notice">'+(state.runnerConfigured?'Für dieses ältere Ticket ist noch kein Test eingerichtet.':'Für die automatische Prüfung fehlt der Railway-Sandbox-Token.')+'</div>';
  else if(v.reference.reason)verification+='<div class="notice">'+E(v.reference.reason)+'</div>';
  if(v.reference.status==='pending'&&!state.runnerConfigured)verification+='<div class="notice">Railway-Sandbox-Token fehlt.</div>';
  if(v.runner?.kind==='playwright')verification+='<p>Playwright · Chromium</p>';
  if(v.reference.status==='manual'&&x.capabilities?.unit&&state.runnerConfigured)verification+=btn('automate','Automatische Prüfung einrichten','primary wide');
- if(v.reference.status!=='manual')verification+=btn('retry','Prüfung erneut einreihen','secondary wide');
+ if(v.reference.status!=='manual')verification+=btn('retry','Prüfung erneut einreihen','secondary wide','',loading);
  if(last)verification+='<div class="notice '+(last.passed?'good':'')+'">Commit '+E(last.commit?.slice(0,8))+' · '+E(last.passed?'Fix bestanden':last.result.reason||'Regressionstest fehlgeschlagen')+'</div>';
  if(v.reference.status==='manual'||v.reference.status==='invalid')verification+='<div class="checklist">'+v.acceptance.map(a=>'<label><input type="checkbox" class="manual-check"> '+E(a)+'</label>').join('')+'</div><button class="secondary wide" id="manualBtn" data-action="manual" disabled>Manuell geprüft</button>';
- return '<button class="back-btn" data-action="back">← Projektübersicht</button><div class="heading"><div><div class="ticket-id">BUG-'+v.id.slice(0,6).toUpperCase()+'</div><h1>'+E(v.title)+'</h1><div class="meta-line">'+stat(v)+badge(labels[v.category])+badge(v.difficulty)+badge(v.severity)+'</div></div>'+ (v.status==='open'?btn('start','Bearbeitung starten','primary'):'')+'</div><div class="details-grid"><div><div class="panel ticket-body"><h2 class="section-title">Beschreibung</h2><h3>Aktuelles Verhalten</h3><p>'+E(v.symptom)+'</p><h3>Erwartetes Verhalten</h3><p>'+E(v.expected)+'</p><h3>Reproduktion</h3>'+list(v.reproduction,'ol')+'<h3>Akzeptanzkriterien</h3>'+list(v.acceptance)+'</div>'+workflow(v)+'</div><div><div class="panel"><h2 class="section-title">Fix-Verifikation</h2><div class="meta-line">'+ref(v)+'</div>'+verification+btn('refresh-status','Status aktualisieren','secondary wide split-spacer')+'</div><div class="panel"><h2 class="section-title">Hinweise</h2><div class="hint-progress">'+Array.from({length:v.hintCount},(_,i)=>'<i class="'+(i<v.revealed?'on':'')+'"></i>').join('')+'</div>'+v.hints.map((h,i)=>'<div class="hint-card"><strong>Hinweis '+(i+1)+'</strong><p>'+E(h)+'</p></div>').join('')+'<button class="secondary wide split-spacer" data-action="hint"'+(v.revealed>=v.hintCount?' disabled':'')+'>Nächsten Hinweis anzeigen</button></div></div></div>';
+ return '<button class="back-btn" data-action="back">← Projektübersicht</button><div class="heading"><div><div class="ticket-id">BUG-'+v.id.slice(0,6).toUpperCase()+'</div><h1>'+E(v.title)+'</h1><div class="meta-line">'+stat(v)+badge(labels[v.category])+badge(v.difficulty)+badge(v.severity)+'</div></div>'+ (v.status==='open'?btn('start','Bearbeitung starten','primary'):'')+'</div><div class="details-grid"><div><div class="panel ticket-body"><h2 class="section-title">Beschreibung</h2><h3>Aktuelles Verhalten</h3><p>'+E(v.symptom)+'</p><h3>Erwartetes Verhalten</h3><p>'+E(v.expected)+'</p><h3>Reproduktion</h3>'+list(v.reproduction,'ol')+'<h3>Akzeptanzkriterien</h3>'+list(v.acceptance)+'</div>'+workflow(v)+'</div><div><div class="panel"><h2 class="section-title">Fix-Verifikation</h2><div class="meta-line">'+ref(v)+'</div>'+verification+btn('refresh-status','Status aktualisieren','secondary wide split-spacer','',loading)+'</div><div class="panel"><h2 class="section-title">Hinweise</h2><div class="hint-progress">'+Array.from({length:v.hintCount},(_,i)=>'<i class="'+(i<v.revealed?'on':'')+'"></i>').join('')+'</div>'+v.hints.map((h,i)=>'<div class="hint-card"><strong>Hinweis '+(i+1)+'</strong><p>'+E(h)+'</p></div>').join('')+'<button class="secondary wide split-spacer" data-action="hint"'+(v.revealed>=v.hintCount?' disabled':'')+'>Nächsten Hinweis anzeigen</button></div></div></div>';
 }
 function render(){side();$('page').innerHTML=p()?(t()?ticketView(p(),t()):dashboard(p())):empty();$('jobbar').hidden=!job;if(job){$('jobLabel').textContent=job.label||'Auftrag läuft';$('jobMessage').textContent=job.message||'Bitte warten…'}}
 async function refresh(force=false){const n=await api('/api/state'),sig=JSON.stringify(n);state=n;if(!state.projects.some(x=>x.id===pid)){pid=state.projects[0]?.id||null;tid=null}if(tid&&!t())tid=null;if(force||sig!==lastState){lastState=sig;if(!$('dialog').open)render()}}
@@ -142,12 +144,21 @@ $('dialogForm').addEventListener('submit',async e=>{
  }catch(err){toast(err.message,'error')}finally{submit.disabled=false}
 });
 document.addEventListener('change',e=>{if(e.target.id==='difficulty')difficulty=e.target.value;if(e.target.id==='zip'&&!$('repository').value.trim()){const name=e.target.files[0]?.name.replace(/\.zip$/i,'');if(name&&name!=='buglab-project')$('repository').value=name}if(e.target.classList.contains('manual-check'))$('manualBtn').disabled=![...document.querySelectorAll('.manual-check')].every(c=>c.checked)});
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action,id=b.dataset.id;try{
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action,id=b.dataset.id;
+ const requestTicket=['retry','refresh-status'].includes(a)?t():null;
+ if(requestTicket){
+   if(requestTicket.checking||verificationRequests.has(requestTicket.id))return;
+   verificationRequests.add(requestTicket.id);
+   render();
+ }
+ try{
  if(a==='import-mode')return setImportMode(id);if(['import','settings','delete-project','rename-project'].includes(a))return dialog(a);if(a==='close')return $('dialog').close();if(a==='project'){pid=id;tid=null;category='auto';render();return}if(a==='ticket'){tid=id;render();window.scrollTo(0,0);return}if(a==='back'){tid=null;render();return}if(a==='category'){category=id;render();return}
- if(['copy','copy-push','copy-remote'].includes(a)){const url=t()?.git.cloneUrl;if(!url)throw Error('Git-Zugang nicht verfügbar.');const text=a==='copy'?'git clone '+url+' '+cloneFolder(p(),t()):a==='copy-remote'?'git remote set-url origin '+url:'git add -A\ngit commit -m "Fix bug"\ngit push origin main';await navigator.clipboard.writeText(text);toast(a==='copy-remote'?'Remote-Befehl kopiert':'Befehl kopiert','good');return}
+ if(['copy','copy-push'].includes(a)){const url=t()?.git.cloneUrl;if(!url)throw Error('Git-Zugang nicht verfügbar.');const text=a==='copy'?'git clone '+url+' '+cloneFolder(p(),t()):'git add -A\ngit commit -m "Fix bug"\ngit push origin main';await navigator.clipboard.writeText(text);toast('Befehl kopiert','good');return}
  if(a==='refresh-status'){await refresh(true);toast('Prüfstatus aktualisiert','good');return}
  if(a==='analyse'||a==='generate'){if(!state.tokenConfigured)return dialog('settings');return start('/api/projects/'+pid+'/'+a,a==='generate'?{category,difficulty}:{},a==='analyse'?'Projekt analysieren…':'Bug generieren…')}
  if(a==='automate'){if(!state.tokenConfigured)return dialog('settings');return start('/api/projects/'+pid+'/tickets/'+tid+'/automate',{},'Regressionstest erstellen')}
  if(['hint','start','retry','manual'].includes(a)){await api('/api/projects/'+pid+'/tickets/'+tid+'/'+a,a==='manual'?{confirm:true}:{});await refresh(true);if(a==='retry')toast('Prüfung eingereiht','good')}
- }catch(err){toast(err.message,'error')}});
+ }catch(err){toast(err.message,'error')}finally{
+   if(requestTicket){verificationRequests.delete(requestTicket.id);if(t()?.id===requestTicket.id)render()}
+ }});
 (async()=>{try{await refresh(true);if(state.active){job=state.active;if(job.projectId){pid=job.projectId;tid=null;render()}watch(job.id)}setInterval(()=>{if(!job&&!$('dialog').open)refresh().catch(()=>{})},4000)}catch(e){$('page').innerHTML='<div class="panel"><h2>Workspace nicht verfügbar</h2><p>'+E(e.message)+'</p></div>'}})();
