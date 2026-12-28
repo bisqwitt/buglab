@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {basicMatch,gitRoute,allowedGitRequest,initExercise,head,archiveGit} from './hosting.mjs';
 import {cloudTest} from './cloud-runner.mjs';
-import {exec} from './lib.mjs';
+import {exec,detectRunner,testPath} from './lib.mjs';
+import {capabilities,chooseRunner,prepareTest,validatePlan} from './verification.mjs';
+import {exercise} from './browser-check.mjs';
 async function fixture(fn){const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'buglab-cloud-check-'));try{await fn(tmp)}finally{await fs.rm(tmp,{recursive:true,force:true})}}
 test('web and Git credentials are separate',()=>{const secret='a-long-private-password';const req={headers:{authorization:'Basic '+Buffer.from('buglab:'+secret).toString('base64')}};assert.equal(basicMatch(req,'buglab',secret),true);assert.equal(basicMatch(req,'admin',secret),false);assert.equal(basicMatch(req,'buglab','wrong'),false);assert.equal(basicMatch(req,'buglab',''),false)});
 test('Git endpoints only accept expected routes and smart HTTP methods',()=>{
@@ -105,7 +107,7 @@ test('repository name is derived from Git URLs, SSH paths and plain names',async
 });
 test('hosted login, repository naming, rename and confirmed delete protect workspace data',async()=>fixture(async root=>{
  const {createServer}=await import('node:http');const {spawn}=await import('node:child_process');
- const files=['hosted-server.mjs','auth.mjs','password-auth.mjs','hosting.mjs','lib.mjs','prompts.mjs','cloud-runner.mjs','runner.mjs','cloud-check.mjs','extract-zip.py'];
+ const files=['hosted-server.mjs','verification.mjs','auth.mjs','password-auth.mjs','hosting.mjs','lib.mjs','prompts.mjs','cloud-runner.mjs','runner.mjs','cloud-check.mjs','extract-zip.py'];
  for(const f of files)await fs.copyFile(new URL('./'+f,import.meta.url),path.join(root,f));
  await fs.cp(new URL('./public',import.meta.url),path.join(root,'public'),{recursive:true});
  const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
@@ -127,7 +129,10 @@ test('hosted login, repository naming, rename and confirmed delete protect works
  async function upload(repository){
    const response=await fetch(origin+'/api/import?repository='+encodeURIComponent(repository),{method:'POST',headers:{...headers,'Content-Type':'application/zip'},body:bytes});assert.equal(response.status,202,await response.clone().text());
    const {jobId}=await response.json();
-   for(let i=0;i<100;i++){const result=await(await fetch(origin+'/api/jobs/'+jobId,{headers})).json();if(result.status==='done')return result.result.projectId;assert.notEqual(result.status,'error',result.message);await new Promise(r=>setTimeout(r,100))}
+   for(let i=0;i<100;i++){const result=await(await fetch(origin+'/api/jobs/'+jobId,{headers})).json();if(result.status==='done')return result.result.projectId;if(result.status==='error'){
+     // Import persists before the automatic analysis. This fixture has no Codex credentials.
+     assert.match(result.message,/Codex-Hub-Token/);assert.ok(result.projectId);return result.projectId;
+   }await new Promise(r=>setTimeout(r,100))}
    throw Error('import timeout');
  }
  const invalidGit=await fetch(origin+'/api/import/git',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({url:'https://127.0.0.1/private'})});assert.equal(invalidGit.status,400);
@@ -172,4 +177,67 @@ test('public provider ZIP wrapper is removed, while secret filtering and path ch
  const bad=path.join(root,'bad.zip'),badDest=path.join(root,'bad');await fs.mkdir(badDest);
  await exec(process.platform==='win32'?'python':'python3',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],"w"); z.writestr("repo/src/game.js","x"); z.writestr("other/src/other.js","x"); z.close()',bad]);
  await assert.rejects(importZip(await fs.readFile(bad),badDest,'repo',{stripRoot:true}),/ZIP/);
+}));
+
+const menuPlan={path:'/antworten',steps:[
+ ['click','[aria-label="Einstellungen"]'],['visible','#account-options'],
+ ['click','h1'],['hidden','#account-options'],['visible','h1'],
+ ['click','[aria-label="Einstellungen"]'],['visible','#account-options'],
+ ['press','Escape'],['hidden','#account-options'],['visible','h1']
+]};
+test('cloud provisions UI and unit runners without an existing test framework',async()=>fixture(async root=>{
+ const pkg=path.join(root,'package.json');
+ await fs.writeFile(pkg,JSON.stringify({dependencies:{next:'16'}}));
+ const runner=await detectRunner(root);
+ assert.equal((await capabilities(root,runner)).unit,undefined);
+ await fs.writeFile(path.join(root,'package-lock.json'),'{}');
+ const project={runner,capabilities:await capabilities(root,runner)};
+ assert.equal(chooseRunner(project,'ui').kind,'playwright');
+ assert.equal(chooseRunner(project,'logic').kind,'node');
+ await fs.writeFile(pkg,JSON.stringify({devDependencies:{vite:'6',vitest:'3'}}));
+ const installed=await detectRunner(root);
+ const vite={runner:installed,capabilities:await capabilities(root,installed)};
+ assert.equal(chooseRunner(vite,'ui').app,'vite');
+ assert.equal(chooseRunner(vite,'logic').kind,'vitest');
+ await fs.writeFile(pkg,JSON.stringify({scripts:{test:'node --experimental-strip-types --test'}}));
+ assert.equal((await detectRunner(root)).kind,'node');
+}));
+test('browser plan rejects external URLs, arbitrary scripts and vacuous assertions',()=>{
+ const runner={kind:'playwright'},id='a'.repeat(32);
+ prepareTest({path:testPath(runner,id),code:JSON.stringify(menuPlan)},runner,id);
+ for(const plan of [{...menuPlan,path:'//example.org'}, {...menuPlan,path:'/\\example.org'},
+   {...menuPlan,steps:[['eval','bad']]},{...menuPlan,steps:[['hidden','x']]},{...menuPlan,steps:[['click','button']]}])
+   assert.throws(()=>validatePlan(JSON.stringify(plan)));
+});
+test('menu assertions detect missing outside click and Escape; infrastructure errors propagate',async()=>{
+ function page(bug){
+   let open=false;
+   return {url:()=>'http://127.0.0.1:4173/antworten',isClosed:()=>false,
+     keyboard:{press:key=>{if(key==='Escape'&&bug!=='escape')open=false}},
+     locator:selector=>({
+       click(){if(selector==='h1'){if(bug!=='outside')open=false}else open=true},
+       waitFor({state}){
+         if(bug==='crash')throw Error('browser crashed');
+         if((selector==='h1'||open)!==(state==='visible'))throw Object.assign(Error(),{name:'TimeoutError'});
+       }
+     })};
+ }
+ assert.equal(await exercise(page(),menuPlan),true);
+ for(const bug of ['outside','escape'])assert.equal(await exercise(page(bug),menuPlan),false);
+ await assert.rejects(exercise(page('crash'),menuPlan),/crashed/);
+});
+test('Playwright sandbox uses isolated loopback and a per-ticket runner',async()=>fixture(async root=>{
+ const source=path.join(root,'source');await fs.mkdir(source);
+ await fs.writeFile(path.join(source,'package.json'),'{"dependencies":{"next":"16"}}');
+ await fs.writeFile(path.join(source,'package-lock.json'),'{"packages":{}}');
+ const calls=[];let destroyed=false;
+ const vm={files:{write:async f=>calls.push(f)},execHttp:async cmd=>{
+   calls.push(cmd);return {exitCode:0,stdout:cmd.includes('node /opt/browser-check.mjs')?'BUGLAB_RESULT:{"valid":true,"passed":1,"failed":0,"skipped":0,"exit":0}':''};
+ },destroy:async()=>{destroyed=true}};
+ const ticket={runner:{kind:'playwright',app:'next',login:true},test:{code:JSON.stringify(menuPlan)}};
+ const result=await cloudTest({runner:{kind:'manual'}},root,ticket,Buffer.from('archive'),()=>{},async()=>vm);
+ assert.equal(result.passed,1);assert.ok(destroyed);
+ assert.ok(calls.some(c=>c.includes('playwright-core@')));
+ assert.ok(calls.some(c=>/unshare --net.*ip link set lo up.*runuser -u node.*browser-check.mjs next survey/.test(c)));
+ assert.ok(calls.includes('/opt/buglab-plan.json'));
 }));

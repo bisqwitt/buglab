@@ -48,7 +48,7 @@ export async function sources(root,files,preferred=[],budget=33000){
 }
 export async function detectRunner(root){try{const pkg=await json(path.join(root,'package.json'));const deps={...pkg.dependencies,...pkg.devDependencies};const lock=await fs.stat(path.join(root,'package-lock.json')).catch(()=>null);if(!lock?.isFile())return {kind:'manual',reason:'Kein package-lock.json. Automatische Tests benötigen npm-Lockfile.'};
  if(deps.vitest)return {kind:'vitest',reason:'Vitest erkannt.'};if(deps.jest)return {kind:'jest',reason:'Jest erkannt.'};
- if(typeof pkg.scripts?.test==='string'&&/\bnode\s+--test\b/.test(pkg.scripts.test))return {kind:'node',reason:'Node Test Runner erkannt.'};
+ if(typeof pkg.scripts?.test==='string'&&/\bnode\s+(?:--[\w-]+(?:=\S+)?\s+)*--test(?:\s|$)/.test(pkg.scripts.test))return {kind:'node',reason:'Node Test Runner erkannt.'};
  return {kind:'manual',reason:'Kein unterstützter Test-Runner (Vitest, Jest oder node:test) erkannt.'}
  }catch{return {kind:'manual',reason:'Automatische Tests sind in dieser Version nur für npm-Projekte verfügbar.'}}}
 export function parseAnswer(answer){if(typeof answer!=='string')throw Error('Der Token muss die Berechtigung Textanfragen haben.');let s=answer.trim();const fence=s.match(/^\x60{3}(?:json)?\s*([\s\S]+?)\s*\x60{3}$/i);if(fence)s=fence[1];try{return JSON.parse(s)}catch{throw Error('Codex hat kein gültiges JSON zurückgegeben. Erneut versuchen.')}}
@@ -61,7 +61,7 @@ export function validateAnalysis(a,files){
  if(!types.length)throw Error('Codex hat keine unterstützten Bug-Kategorien erkannt.');
  return {summary:text(a.summary,2500),stack:list(a.stack,1,12,80),types};
 }
-export function testPath(runner,id){return 'tests/buglab-regression-'+id.slice(0,12)+(runner.kind==='node'?'.test.mjs':runner.kind==='jest'?'.test.js':'.test.ts')}
+export function testPath(runner,id){return 'tests/buglab-regression-'+id.slice(0,12)+(runner.kind==='playwright'?'.test.json':runner.kind==='node'?'.test.mjs':runner.kind==='jest'?'.test.js':'.test.ts')}
 export async function validateTicket(raw,project,id,root){
  if(!raw||!raw.mutation||!project.analysis)throw Error('Kein gültiger Bug-Vorschlag.');
  const m=raw.mutation;

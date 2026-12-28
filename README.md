@@ -44,3 +44,11 @@ Dann http://127.0.0.1:4328 öffnen. Alternativ Start-Buglab.cmd ausführen.
 
 ### Projektverwaltung
 Beim Cloud-Import zwischen Git-URL und ZIP-Datei waehlen. Oeffentliche GitHub- und GitLab-Repositories werden direkt als ZIP-Archiv des Standardbranches importiert (max. 25 MB), ohne Anmeldung oder Git-Historie. Private Repositories und andere Git-Hosts koennen weiterhin als ZIP-Snapshot importiert werden. Der letzte Namensbestandteil (ohne .git) wird als Projektname verwendet. Bestehende Projekte lassen sich in der Projektuebersicht umbenennen oder nach Bestaetigung endgueltig entfernen. Dabei werden nur BugLab-Projektdaten inklusive Tickets und gehosteter Uebungsrepositories geloescht, nicht das urspruengliche Git-Repository und nicht lokale Clones.
+
+## Automatische Prüfung im gehosteten Buglab
+
+Für Next.js und Vite im Projektstamm mit package.json und package-lock.json verwendet Buglab bei neuen UI-Tickets Playwright. Der Browser läuft in einer separaten Railway-Sandbox. Die Sandbox installiert Chromium, Playwright und die npm-Abhängigkeiten ohne Lifecycle-Skripte. Zum Testen ist nur Loopback aktiv. Für das Umfrageprojekt mit app/db.js und ADMIN_INITIAL_PASSWORD nutzt die Sandbox ein zufälliges Initialpasswort für ihre eigene Datenbank. Produktionszugänge werden nicht benötigt.
+
+Für andere npm-Tickets ohne Testframework verwendet Buglab node:test. Die Auswahl gilt pro Ticket. Der Test muss im Original bestehen und den eingebauten Fehler erkennen. Erst dann prüft Buglab neue Pushes auf main. Ein nicht startbarer Server oder ein fehlgeschlagener Login gilt als ungültiger Test. Die manuelle Prüfung bleibt verfügbar.
+
+Bei bestehenden manuellen Tickets unter Fix-Verifikation „Automatische Prüfung einrichten“ wählen. Das bestehende Git-Repository bleibt erhalten. Die Funktion benötigt den Codex-Hub-Token und BUGLAB_RAILWAY_TOKEN. Eine Referenzprüfung verwendet zwei Sandbox-Läufe, jeder neue geprüfte Stand einen weiteren. Apps mit externen Diensten, speziellen Build-Schritten oder anderen Login-Verfahren können zusätzliche Testdaten oder Adapter benötigen.
