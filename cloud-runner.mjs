@@ -2,7 +2,8 @@ import {validatePlan} from './verification.mjs';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {parseReport,classifyReference,testPassed} from './runner.mjs';
-import {archiveGit,archiveSource} from './hosting.mjs';
+import {exerciseArchive} from './gitea.mjs';
+import {archiveSource} from './hosting.mjs';
 export const configured=()=>!!process.env.BUGLAB_RAILWAY_TOKEN;
 const bad=reason=>({valid:false,passed:0,failed:0,skipped:0,exit:2,reason});
 const testPathRe=/^tests\/buglab-regression-[a-f0-9]{12}\.test\.(?:ts|js|mjs)$/;
@@ -64,10 +65,10 @@ export async function cloudTest(project,root,ticket,archive,progress=()=>{},fact
 export async function cloudReference(p,root,t,progress){
  const clean=await cloudTest(p,root,t,await archiveSource(path.join(root,'source')),progress);
  if(!testPassed(clean))return {status:'invalid',clean,reason:clean.reason||'Regressionstest besteht im Original nicht oder ist nicht ausführbar.'};
- const buggy=await cloudTest(p,root,t,await archiveGit(path.join(root,'tickets',t.id,'exercise.git'),t.git.initial),progress);
+ const buggy=await cloudTest(p,root,t,await exerciseArchive(root,t,t.git.initial),progress);
  return classifyReference(clean,buggy)
 }
 export async function cloudVerify(p,root,t,commit,progress){
- return cloudTest(p,root,t,await archiveGit(path.join(root,'tickets',t.id,'exercise.git'),commit),progress)
+ return cloudTest(p,root,t,await exerciseArchive(root,t,commit),progress)
 }
 

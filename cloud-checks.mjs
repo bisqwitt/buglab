@@ -107,7 +107,7 @@ test('repository name is derived from Git URLs, SSH paths and plain names',async
 });
 test('hosted login, repository naming, rename and confirmed delete protect workspace data',async()=>fixture(async root=>{
  const {createServer}=await import('node:http');const {spawn}=await import('node:child_process');
- const files=['hosted-server.mjs','verification.mjs','auth.mjs','password-auth.mjs','hosting.mjs','lib.mjs','prompts.mjs','cloud-runner.mjs','runner.mjs','cloud-check.mjs','extract-zip.py'];
+ const files=['gitea.mjs','hosted-server.mjs','verification.mjs','auth.mjs','password-auth.mjs','hosting.mjs','lib.mjs','prompts.mjs','cloud-runner.mjs','runner.mjs','cloud-check.mjs','extract-zip.py'];
  for(const f of files)await fs.copyFile(new URL('./'+f,import.meta.url),path.join(root,f));
  await fs.cp(new URL('./public',import.meta.url),path.join(root,'public'),{recursive:true});
  const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
@@ -320,3 +320,44 @@ test('direct SSO login sets a scoped secure Buglab grant and rejects invalid cen
  status=503;await assert.rejects(auth.login(res,'wrong'),e=>e.status===503);
  assert.equal(headers.length,2);
 });
+
+test('Gitea creates private repo, grants write and retrieves exact commit without permanent checkout',async()=>fixture(async root=>{
+ const {createServer}=await import('node:http');
+ const {serveGit}=await import('./hosting.mjs');
+ const {pathToFileURL}=await import('node:url');
+ const repo=path.join(root,'remote.git'),work=path.join(root,'seed'),id='c'.repeat(32);
+ await fs.mkdir(work);await fs.writeFile(path.join(work,'app.js'),'broken');
+ await exec('git',['init','--bare','--initial-branch=main',repo]);
+ await exec('git',['--git-dir='+repo,'config','http.receivepack','true']);
+ let permission;
+ const server=createServer(async(req,res)=>{
+  try{
+   const url=new URL(req.url,'http://localhost');
+   if(!url.pathname.startsWith('/api/')){
+    return await serveGit(req,res,url,repo,url.pathname.split('.git/')[1]);
+   }
+   if(url.pathname.endsWith('/branches/main'))return res.end(JSON.stringify({commit:{id:await head(repo)}}));
+   let body='';for await(const chunk of req)body+=chunk;
+   const data=JSON.parse(body);
+   if(req.method==='POST')return res.end(JSON.stringify({private:data.private,full_name:'buglab/'+data.name}));
+   permission=data.permission;res.writeHead(204);res.end();
+  }catch{res.writeHead(500);res.end()}
+ });
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const code=(await fs.readFile(new URL('./gitea.mjs',import.meta.url),'utf8'))
+   .replace('http://git.railway.internal:3000','http://127.0.0.1:'+server.address().port)
+   .replace('const password=process.env.BUGLAB_GITEA_PASSWORD;', "const password='fixture';")
+   .replace('./hosting.mjs',new URL('./hosting.mjs',import.meta.url).href)
+   .replace('./pre-receive.py',new URL('./pre-receive.py',import.meta.url).href)
+   .replace('tmpdir()',JSON.stringify(root));
+  const file=path.join(root,'fixture.mjs');await fs.writeFile(file,code);
+  const g=await import(pathToFileURL(file));
+  const git=await g.createExercise(id,'Example',work);
+  assert.equal(permission,'write');
+  assert.equal(g.cloneURL(git.name),'https://git.bisqwitt.dev/buglab/exercise-'+id+'.git');
+  assert.deepEqual(await g.exerciseArchive(root,{git},git.initial),await archiveGit(repo,git.initial));
+  assert.ok(!(await fs.readdir(root)).some(x=>x.startsWith('buglab-git-')));
+ }finally{server.close()}
+}));
+

@@ -30,7 +30,7 @@ function cloneFolder(project,ticket){
 }
 function workflow(v=null){
  const folder=v?cloneFolder(p(),v):'';
- const clone=v?'<div class="path-box workflow-command"><code>git clone '+E(v.git.url.replace('://','://buglab:••••••••@'))+' '+folder+'</code>'+btn('copy','Clone-Befehl kopieren')+'</div><p class="small-muted">Der kopierte Befehl enth&auml;lt einen privaten Zugangstoken nur f&uuml;r dieses Ticket. Git speichert ihn als Remote-Adresse. Nicht teilen.</p>':'<p>Erstelle ein Ticket und kopiere dort den Clone-Befehl f&uuml;r das separate &Uuml;bungsrepository.</p>';
+ const clone=v?.git.name?'<div class="path-box workflow-command"><code>git clone '+E(v.git.url)+' '+folder+'</code>'+btn('copy','Clone-Befehl kopieren')+'</div><p class="small-muted"><a href="'+E(v.git.url.slice(0,-4))+'" target="_blank" rel="noopener">Repo in Bisqwitt Git öffnen</a> · Mit deinem Git-Konto anmelden. Pushes auf main werden automatisch geprüft.</p>':v?'<div class="path-box workflow-command"><code>git clone '+E(v.git.url.replace('://','://buglab:••••••••@'))+' '+folder+'</code>'+btn('copy','Clone-Befehl kopieren')+'</div><p class="small-muted">Der kopierte Befehl enth&auml;lt einen privaten Zugangstoken nur f&uuml;r dieses Ticket. Git speichert ihn als Remote-Adresse. Nicht teilen.</p>':'<p>Erstelle ein Ticket und kopiere dort den Clone-Befehl f&uuml;r das separate &Uuml;bungsrepository.</p>';
  const fix=(v?'<div class="path-box workflow-command"><code>cd '+folder+'\ncode .</code></div>':'')+'<p>&Ouml;ffne den geklonten Ordner im Editor und l&ouml;se den Bug anhand der Ticketbeschreibung und Akzeptanzkriterien. Bei Bedarf gibt es Hinweise.</p>';
  const commit=v?'<p>Pr&uuml;fe zuerst deine &Auml;nderungen mit <code>git diff</code>. Danach:</p><div class="path-box workflow-command"><code>git add -A<br>git commit -m "Fix bug"<br>git push origin main</code>'+btn('copy-push','Befehle kopieren')+'</div><p class="small-muted">Kein zus&auml;tzliches Git-Login n&ouml;tig.</p>':'<p>&Auml;nderungen committen und auf <code>origin main</code> pushen. Der Clone-Befehl richtet den Git-Zugang automatisch ein.</p>';
  const check='<p>Unter <strong>Bugfix-Pr&uuml;fung</strong> siehst du, ob dein letzter Push den Test bestanden hat. Buglab pr&uuml;ft automatisch in der Cloud, sobald der Test bereit ist. Ist kein automatischer Test verf&uuml;gbar, pr&uuml;fe die Akzeptanzkriterien manuell.</p>';
@@ -92,7 +92,7 @@ function dialog(m){
  }else if(m==='delete-project'){
    const project=p();if(!project)return;
    $('dialogTitle').textContent='Projekt löschen?';
-   $('dialogContent').innerHTML='<p><strong>'+E(project.name)+'</strong> inklusive aller '+project.tickets.length+' Tickets, Prüfergebnisse und BugLab-Übungsrepositories wird dauerhaft gelöscht. Dein ursprüngliches Git-Repository und lokale Kopien bleiben unverändert.</p><div class="notice delete-notice">Diese Aktion kann nicht rückgängig gemacht werden.</div>';
+   $('dialogContent').innerHTML='<p><strong>'+E(project.name)+'</strong> inklusive aller '+project.tickets.length+' Tickets, Prüfergebnisse und lokaler Übungsrepositories wird dauerhaft gelöscht. Repos auf git.bisqwitt.dev bleiben erhalten. Dein ursprüngliches Git-Repository und lokale Kopien bleiben unverändert.</p><div class="notice delete-notice">Diese Aktion kann nicht rückgängig gemacht werden.</div>';
    submit.textContent='Endgültig löschen';submit.className='danger';
  }else if(m==='rename-project'){
    const project=p();if(!project)return;

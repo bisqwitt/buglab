@@ -1,3 +1,4 @@
+import {remoteHead,cloneURL,createExercise} from './gitea.mjs';
 import {capabilities,chooseRunner,instructions,prepareTest} from './verification.mjs';
 import http from 'node:http';
 import {promises as fs} from 'node:fs';
@@ -45,7 +46,7 @@ async function loginPage(res,error='',status=200){
 }
 async function body(req){const raw=await readLimited(req,100000);const b=JSON.parse(raw.toString('utf8'));if(!b||typeof b!=='object'||Array.isArray(b))throw Error('JSON-Objekt erwartet.');return b}
 async function ids(dir){return (await fs.readdir(dir,{withFileTypes:true})).filter(e=>e.isDirectory()&&idOk(e.name)).map(e=>e.name)}
-async function state(){const all=[];for(const pid of await ids(projects)){try{const p=await project(pid),tickets=[];for(const tid of await ids(path.join(rootOf(pid),'tickets'))){try{const t=await ticket(pid,tid);tickets.push({...publicTicket(t),git:{...t.git,url:origin+'/git/'+pid+'/'+tid+'.git',cloneUrl:exerciseCloneUrl(origin,gitToken,pid,tid)},checking:check?.pid===pid&&check?.tid===tid?check.message:null})}catch{}}
+async function state(){const all=[];for(const pid of await ids(projects)){try{const p=await project(pid),tickets=[];for(const tid of await ids(path.join(rootOf(pid),'tickets'))){try{const t=await ticket(pid,tid);tickets.push({...publicTicket(t),git:t.git.name?{...t.git,url:cloneURL(t.git.name),cloneUrl:cloneURL(t.git.name)}:{...t.git,url:origin+'/git/'+pid+'/'+tid+'.git',cloneUrl:exerciseCloneUrl(origin,gitToken,pid,tid)},checking:check?.pid===pid&&check?.tid===tid?check.message:null})}catch{}}
  const {files,origin:source,...meta}=p;all.push({...meta,capabilities:await capabilities(path.join(rootOf(pid),"source"),p.runner),fileCount:files.length,tickets:tickets.sort((a,b)=>b.createdAt.localeCompare(a.createdAt))})}catch{}}
  return {projects:all.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),tokenConfigured:!!codexToken,runnerConfigured:configured(),active:running?jobMap.get(running):null,hosted:true,check}}
 function start(label,fn){if(running||projectChange)throw Error('Ein Auftrag läuft bereits.');const id=uid(),job={id,label,status:'running',message:label};jobMap.set(id,job);running=id;
@@ -65,13 +66,14 @@ async function analyseProject(p,progress,job){
 async function diskSpace(){const stat=await fs.statfs(data);if(stat.bavail*stat.bsize<120*1024*1024)throw Error('Volume fast voll. Speicher vergrössern.')}
 async function takeBudget(n){const file=path.join(data,'budget.json'),day=new Date().toISOString().slice(0,10);let b=await json(file).catch(()=>({day,count:0}));if(b.day!==day)b={day,count:0};const limit=Math.min(80,Math.max(2,Number(process.env.BUGLAB_DAILY_CHECKS)||20));if(b.count+n>limit)return false;b.count+=n;await save(file,b);return true;}
 async function updateTicket(pid,tid,changes){const latest=await ticket(pid,tid);Object.assign(latest,changes);await save(ticketFile(pid,tid),latest);return latest}
+const currentHead=(pid,tid,t)=>t.git.name?remoteHead(t.git.name):head(repo(pid,tid));
 async function processChecks(){
  if(check||projectChange||!configured()||!ready())return;
  check={pid:null,tid:null,message:'Warteschlange prüfen'};
  try{
  for(const pid of await ids(projects)){const p=await project(pid).catch(()=>null);if(!p)continue;
  for(const tid of await ids(path.join(rootOf(pid),'tickets'))){let t=await ticket(pid,tid).catch(()=>null);if(!t?.test||!t.git)continue;
- const current=await head(repo(pid,tid)).catch(()=>null);if(!current)continue;
+ const current=await currentHead(pid,tid,t).catch(e=>{console.warn('Buglab HEAD',tid,errors(e));return null});if(!current)continue;
  if(t.git.head!==current){t.git.head=current;t.status='in_progress';await updateTicket(pid,tid,{git:t.git,status:t.status});}
  const ref=t.reference.status==='pending';const fix=t.reference.status==='validated'&&current!==t.git.initial&&t.git.checked!==current;
  if(!ref&&!fix)continue;
@@ -81,9 +83,9 @@ async function processChecks(){
  if(ref){let reference;try{reference=await cloudReference(p,rootOf(pid),t,progress)}catch{reference={status:'invalid',reason:'Referenzprüfung fehlgeschlagen.'}}
    await updateTicket(pid,tid,{reference});return}
  let result;try{result=await cloudVerify(p,rootOf(pid),t,current,progress)}catch{result={valid:false,passed:0,failed:0,skipped:0,exit:2,reason:'Cloud-Prüfung fehlgeschlagen.'}}
- const latest=await ticket(pid,tid),newHead=await head(repo(pid,tid)).catch(()=>current);const passed=testPassed(result);
+ const latest=await ticket(pid,tid),newHead=await currentHead(pid,tid,latest).catch(()=>null);const passed=testPassed(result);
  const attempts=[...(latest.attempts||[]),{at:new Date().toISOString(),commit:current,passed,result}].slice(-20);
- await updateTicket(pid,tid,{attempts,git:{...latest.git,head:newHead,checked:current},status:newHead===current&&passed?'resolved':'in_progress'});return;
+ await updateTicket(pid,tid,{attempts,git:{...latest.git,head:newHead||current,checked:newHead?current:null},status:newHead===current&&passed?'resolved':'in_progress'});return;
  }}
  }catch(e){console.error('Buglab check scheduler:',errors(e))}finally{check=null}
 }
@@ -102,7 +104,7 @@ const server=http.createServer(async(req,res)=>{
    if(!exerciseGitMatch(req,gitToken,pid,tid)){unauthorized(res,'Buglab Git');return}
    if(projectChange){send(res,409,{error:'Projekt wird bearbeitet. Bitte erneut versuchen.'});return}
    gitTraffic.set(pid,(gitTraffic.get(pid)||0)+1);
-   try{await ticket(pid,tid);if(suffix==='git-receive-pack'&&req.method==='POST')await installExerciseHook(repo(pid,tid));await serveGit(req,res,url,repo(pid,tid),suffix)}finally{const remaining=(gitTraffic.get(pid)||1)-1;if(remaining)gitTraffic.set(pid,remaining);else gitTraffic.delete(pid)}
+   try{if((await ticket(pid,tid)).git?.name){send(res,410,{error:'Git auf git.bisqwitt.dev verwenden'});return}if(suffix==='git-receive-pack'&&req.method==='POST')await installExerciseHook(repo(pid,tid));await serveGit(req,res,url,repo(pid,tid),suffix)}finally{const remaining=(gitTraffic.get(pid)||1)-1;if(remaining)gitTraffic.set(pid,remaining);else gitTraffic.delete(pid)}
    return;
  }
  if(req.method==='GET'&&route==='/style.css'){
@@ -198,7 +200,7 @@ const server=http.createServer(async(req,res)=>{
      const tid=uid(),sample=await sources(path.join(root,'source'),p.files,category.files,42000);const answer=await askHub(promptTicket(training,category,difficulty,tid,sample),codexToken,progress);if(answer.category!==category.id)throw Error('Falsche Kategorie.');
      const t=await validateTicket(answer,training,tid,path.join(root,'source'));t.runner=runner;if(t.test)t.test=prepareTest(t.test,runner,tid);t.difficulty=difficulty;
      const f=folder(pid,tid),work=path.join(f,'seed');await fs.mkdir(f);try{progress('Privates Übungsrepository initialisieren…');await copyTree(path.join(root,'source'),work);await applyMutation(work,t.mutation);
-       const initial=await initExercise(repo(pid,tid),work);t.git={initial,head:initial,checked:null};await save(ticketFile(pid,tid),t);await fs.rm(work,{recursive:true,force:true});return {projectId:pid,ticketId:tid}
+       if(dev){const initial=await initExercise(repo(pid,tid),work);t.git={initial,head:initial,checked:null}}else{progress('Privates Repo auf git.bisqwitt.dev erstellen.');t.git=await createExercise(tid,p.name,work)}await save(ticketFile(pid,tid),t);await fs.rm(work,{recursive:true,force:true});return {projectId:pid,ticketId:tid}
      }catch(e){await fs.rm(f,{recursive:true,force:true});throw e}
    }));return
  }

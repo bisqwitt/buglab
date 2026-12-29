@@ -6,5 +6,5 @@ RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund
 COPY . .
 ENV NODE_ENV=production PORT=8080
 EXPOSE 8080
-CMD ["node", "--import", "./git-mirror.mjs", "hosted-server.mjs"]
+CMD ["node", "hosted-server.mjs"]
 

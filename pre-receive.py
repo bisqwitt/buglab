@@ -25,7 +25,10 @@ if sys.argv[1:] == ["--gitignore"]:
     print("\n".join(ignore_patterns()))
     sys.exit(0)
 
-for line in sys.stdin:
+lines = sys.stdin
+if len(sys.argv) == 3 and sys.argv[1] == "--check":
+    lines = ["0 " + sys.argv[2] + " refs/heads/main"]
+for line in lines:
     old,new,ref=line.strip().split()
     if ref != "refs/heads/main" or not re.fullmatch(r"[0-9a-f]{40}",new) or new=="0"*40:
         sys.exit("Buglab: Nur Fast-Forward-Pushes auf main sind erlaubt.")
