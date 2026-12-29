@@ -34,7 +34,7 @@ Dann http://127.0.0.1:4328 öffnen. Alternativ Start-Buglab.cmd ausführen.
 
 ## Gehosteter Workflow (buglab.bisqwitt.dev)
 
-- Im Login-Screen mit Bisqwitt Hub anmelden, falls SSO konfiguriert ist. Andernfalls den in BUGLAB_PASSWORD hinterlegten Zugangscode eingeben.
+- Bei direktem Aufruf mit einem zentralen Lobby-Zugangscode mit Buglab-Berechtigung anmelden. Der Lobby-Link verwendet weiterhin SSO. Ohne SSO den in BUGLAB_PASSWORD hinterlegten Zugangscode verwenden.
 - Repository analysieren, Kategorie und Schwierigkeit waehlen, Ticket erstellen.
 - Im Ticket den Clone-Befehl kopieren und lokal ausfuehren. Er enthaelt einen auf genau dieses Ticket beschraenkten HTTPS-Token, den Git in origin speichert. Der Token bleibt bis zur Rotation von BUGLAB_GIT_TOKEN gueltig; nicht teilen oder in Tickets/Logs posten.
 - Bug lokal beheben, Aenderungen pruefen, committen und auf main pushen. Es ist keine weitere Git-Anmeldung erforderlich.

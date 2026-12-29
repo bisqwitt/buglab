@@ -298,3 +298,25 @@ test('normal clone, edit and git add -A passes the push hook with local runtime 
  const result=spawnSync(process.platform==='win32'?'python':'python3',[path.join(repo,'hooks','pre-receive')],{cwd:clone,input:initial+' '+sha+' refs/heads/main\n',encoding:'utf8'});
  assert.equal(result.status,0,result.stderr);assert.equal(await fs.readFile(path.join(clone,'data/generated.sqlite'),'utf8'),'local only');
 }));
+
+test('direct SSO login sets a scoped secure Buglab grant and rejects invalid central codes',async()=>{
+ const {createBuglabAuth}=await import('./auth.mjs');
+ const secret='a'.repeat(64),grant='b'.repeat(64),now=Date.now(),headers=[],calls=[];
+ let status=200;
+ const auth=createBuglabAuth({secret,clock:()=>now,fetchAuth:async(url,options)=>{
+   calls.push({url,options});return {status,ok:status===200,json:async()=>({grant,expiresAt:now+100000})}
+ }});
+ let redirect;
+ const res={appendHeader:(name,value)=>headers.push({name,value}),writeHead:(status,h)=>{redirect={status,h}},end(){}};
+ await auth.login(res,'allowed code');
+ assert.equal(calls[0].url,'https://bisqwitt.dev/sso/login');
+ assert.equal(calls[0].options.headers.Authorization,'Bearer '+secret);
+ assert.deepEqual(JSON.parse(calls[0].options.body),{code:'allowed code'});
+ assert.match(headers[0].value,/^__Host-bisqwitt-buglab=[a-f0-9]{64}; Path=\/; Secure; HttpOnly; SameSite=Lax/);
+ assert.equal(redirect.status,303);
+ assert.equal(redirect.h.Location,'https://buglab.bisqwitt.dev/');
+ status=401;await assert.rejects(auth.login(res,'wrong'),e=>e.status===401);
+ status=429;await assert.rejects(auth.login(res,'wrong'),e=>e.status===429);
+ status=503;await assert.rejects(auth.login(res,'wrong'),e=>e.status===503);
+ assert.equal(headers.length,2);
+});

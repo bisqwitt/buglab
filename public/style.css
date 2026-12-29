@@ -52,3 +52,5 @@
 @media(prefers-reduced-motion:reduce){.spinner{animation:none}}
 
 .fix-request{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin-top:10px}
+
+.auth-sso{margin-top:12px}

@@ -16,6 +16,7 @@ export function createBuglabAuth({secret,fetchAuth=fetch,clock=Date.now}){
     let response,data;
     try{response=await fetchAuth(lobbyOrigin+route,{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(5000),redirect:'error'});data=await response.json()}
     catch{fail('Zentrale Anmeldung momentan nicht erreichbar.',503)}
+    if(route==='/sso/login'&&[401,403,429].includes(response.status))fail(response.status===429?'Zu viele Anmeldeversuche. Bitte kurz warten.':'Zugangscode ungültig oder Buglab nicht freigegeben.',response.status===429?429:401);
     if(response.status===403&&route==='/sso/exchange')fail('Anmeldung abgelaufen. Bitte Buglab erneut öffnen.',403);
     if(!response.ok)fail('Zentrale Anmeldung momentan nicht erreichbar.',503);
     return data;
@@ -29,6 +30,13 @@ export function createBuglabAuth({secret,fetchAuth=fetch,clock=Date.now}){
     if(!valid(grant)||!Number.isFinite(expiresAt)||expiresAt<=clock())fail('Ungültige Sitzung.',403);
     cookie(res,grantCookie,grant,Math.min(28800,Math.ceil((expiresAt-clock())/1000)));cookie(res,stateCookie,'',0);redirect(res,buglabOrigin+'/');
   }
+  async function login(res,code){
+    if(typeof code!=='string'||!code.trim()||code.length>256)fail('Zugangscode ungültig.',401);
+    const {grant,expiresAt}=await call('/sso/login',{code});
+    if(!valid(grant)||!Number.isFinite(expiresAt)||expiresAt<=clock())fail('Ungültige Sitzung.',403);
+    cookie(res,grantCookie,grant,Math.min(28800,Math.ceil((expiresAt-clock())/1000)));
+    cookie(res,stateCookie,'',0);redirect(res,buglabOrigin+'/');
+  }
   async function revoke(req,res){const grant=getCookie(req,grantCookie);if(grant)await call('/sso/revoke',{grant});cookie(res,grantCookie,'',0);cookie(res,stateCookie,'',0)}
-  return {authenticated,start,callback,revoke};
+  return {authenticated,start,callback,login,revoke};
 }

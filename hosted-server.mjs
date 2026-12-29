@@ -39,7 +39,7 @@ const errors=e=>e.message?.startsWith('Command failed')?'Lokaler Git-Befehl fehl
 const send=(res,code,v)=>{res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(v))};
 function redirect(res,to){res.writeHead(303,{Location:to});res.end()}
 async function loginPage(res,error='',status=200){
- const form=webAuth?'<a class="primary auth-submit" href="/login/sso">Mit Bisqwitt Hub anmelden <span aria-hidden="true">&rarr;</span></a>':'<form action="/login" method="post" class="auth-form"><label class="field">Zugangscode<input type="password" name="code" required maxlength="256" autocomplete="current-password" placeholder="Zugangscode eingeben"></label><button class="primary auth-submit" type="submit">Anmelden <span aria-hidden="true">&rarr;</span></button></form>';
+ const form='<form action="/login" method="post" class="auth-form"><label class="field">Zugangscode<input type="password" name="code" required maxlength="256" autocomplete="current-password" placeholder="Zugangscode eingeben"></label><button class="primary auth-submit" type="submit">Anmelden <span aria-hidden="true">&rarr;</span></button></form>'+(webAuth?'<a class="secondary auth-submit auth-sso" href="/login/sso">Mit Bisqwitt Hub anmelden <span aria-hidden="true">&rarr;</span></a>':'');
  const html=(await fs.readFile(path.join(app,'public','login.html'),'utf8')).replace('__LOGIN_FORM__',form).replace('__LOGIN_ERROR__',error?'<p class="auth-error" role="alert">'+error+'</p>':'');
  res.writeHead(status,{'Content-Type':'text/html; charset=utf-8'});res.end(html);
 }
@@ -110,9 +110,15 @@ const server=http.createServer(async(req,res)=>{
  }
  if(webAuth&&req.method==='GET'&&route==='/sso/callback'){try{await webAuth.callback(req,res,url)}catch{await loginPage(res,'Anmeldung fehlgeschlagen. Bitte erneut versuchen.',403)}return}
  if(webAuth&&req.method==='GET'&&route==='/login/sso'){webAuth.start(res);return}
- if(req.method==='POST'&&route==='/login'&&!webAuth){
+ if(req.method==='POST'&&route==='/login'){
    if(req.headers.origin!==origin||req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded'){send(res,403,{error:'Anfrage nicht erlaubt.'});return}
    const form=new URLSearchParams((await readLimited(req,4096)).toString('utf8'));
+   if(webAuth){
+     try{await webAuth.login(res,form.get('code'))}
+     catch(e){const status=e.status===429?429:e.status===401?401:503;
+       await loginPage(res,status===429?'Zu viele Versuche. Bitte kurz warten.':status===401?'Zugangscode ung&uuml;ltig oder Buglab nicht freigegeben.':'Zentrale Anmeldung momentan nicht erreichbar.',status)}
+     return;
+   }
    const result=passwordAuth.login(req,res,form.get('code'));
    if(result==='ok'){redirect(res,'/');return}
    await loginPage(res,result==='rate'?'Zu viele Versuche. Bitte eine Minute warten.':'Der Zugangscode ist ung&uuml;ltig.',result==='rate'?429:401);return;
