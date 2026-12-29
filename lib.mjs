@@ -7,7 +7,7 @@ export const exec=promisify(execFile);
 export const uid=()=>randomUUID().replaceAll('-','');
 export const kinds={logic:'Logik',ui:'Oberfläche',db:'Datenbank',api:'API',state:'Zustand',validation:'Validierung',performance:'Performance'};
 export const idOk=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);
-export const isPath=f=>typeof f==='string'&&f.length<=240&&!/[\\:\x00-\x1f]/.test(f)&&f.split('/').every(s=>s&&s!=='.'&&s!=='..'&&!s.startsWith('.')&&!/[. ]$/.test(s));
+export const isPath=f=>typeof f==='string'&&f.length<=240&&!/[\\:\x00-\x1f]/.test(f)&&f.split('/').every(s=>s&&s!=='.'&&s!=='..'&&(!s.startsWith('.')||f==='.gitignore')&&!/[. ]$/.test(s));
 const blocked=/(^|\/)(node_modules|vendor|dist|build|coverage|target|__pycache__|secrets?|credentials?|\.git|\.next|\.venv|venv|generated)(\/|\.|$)|(^|\/)(\.env[^/]*|id_rsa|id_ed25519|auth\.json|[^/]*(?:secret|credential|private[-_]?key)[^/]*)$|\.(?:pem|p12|key|pfx|jks|sqlite3?|db)$/i;
 export const allowed=f=>isPath(f)&&!blocked.test(f);
 export const sourceFile=f=>allowed(f)&&/\.(?:[cm]?[jt]sx?|py|java|kt|cs|go|rs|rb|php|vue|svelte|swift|dart|gd|css|scss|html|sql)$/i.test(f)&&!/(^|\/)(test[s]?|spec[s]?|__tests__|scripts?|migrations?)(\/|$)|\.(?:test|spec|config|d)\.[^/]+$|(^|\/)(webpack|vite|vitest|jest|next|eslint|babel|postcss|tailwind|prisma)\.config\./i.test(f);

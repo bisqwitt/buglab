@@ -8,7 +8,7 @@ import {createBuglabAuth} from './auth.mjs';
 import {createPasswordAuth} from './password-auth.mjs';
 import {save,json,uid,idOk,detectRunner,sources,validateAnalysis,validateTicket,copyTree,applyMutation,publicTicket,askHub} from './lib.mjs';
 import {promptAnalysis,promptTicket} from './prompts.mjs';
-import {exerciseGitMatch,exerciseCloneUrl,unauthorized,readLimited,importZip,publicRepository,downloadPublicRepository,repositoryName,removeProject,head,initExercise,gitRoute,serveGit,MAX_UPLOAD} from './hosting.mjs';
+import {exerciseGitMatch,exerciseCloneUrl,unauthorized,readLimited,importZip,publicRepository,downloadPublicRepository,repositoryName,removeProject,head,initExercise,installExerciseHook,gitRoute,serveGit,MAX_UPLOAD} from './hosting.mjs';
 import {cloudReference,cloudVerify,configured} from './cloud-runner.mjs';
 import {testPassed} from './runner.mjs';
 
@@ -102,7 +102,7 @@ const server=http.createServer(async(req,res)=>{
    if(!exerciseGitMatch(req,gitToken,pid,tid)){unauthorized(res,'Buglab Git');return}
    if(projectChange){send(res,409,{error:'Projekt wird bearbeitet. Bitte erneut versuchen.'});return}
    gitTraffic.set(pid,(gitTraffic.get(pid)||0)+1);
-   try{await ticket(pid,tid);await serveGit(req,res,url,repo(pid,tid),suffix)}finally{const remaining=(gitTraffic.get(pid)||1)-1;if(remaining)gitTraffic.set(pid,remaining);else gitTraffic.delete(pid)}
+   try{await ticket(pid,tid);if(suffix==='git-receive-pack'&&req.method==='POST')await installExerciseHook(repo(pid,tid));await serveGit(req,res,url,repo(pid,tid),suffix)}finally{const remaining=(gitTraffic.get(pid)||1)-1;if(remaining)gitTraffic.set(pid,remaining);else gitTraffic.delete(pid)}
    return;
  }
  if(req.method==='GET'&&route==='/style.css'){

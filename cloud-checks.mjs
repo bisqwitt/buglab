@@ -241,3 +241,60 @@ test('Playwright sandbox uses isolated loopback and a per-ticket runner',async()
  assert.ok(calls.some(c=>/unshare --net.*ip link set lo up.*runuser -u node.*browser-check.mjs next survey/.test(c)));
  assert.ok(calls.includes('/opt/buglab-plan.json'));
 }));
+
+test('exercise preserves project ignore rules and excludes generated databases and Next types',async()=>fixture(async root=>{
+ const work=path.join(root,'work'),repo=path.join(root,'exercise.git');await fs.mkdir(work);await fs.mkdir(path.join(work,'data'));
+ await fs.writeFile(path.join(work,'app.js'),'export const value = 1;');
+ await fs.writeFile(path.join(work,'.gitignore'),'local-output.txt\n');
+ for(const file of ['local-output.txt','next-env.d.ts','data/survey.sqlite','data/survey.sqlite-wal','data/survey.sqlite-shm','data/UPPER.SQLITE','data/session.DB-JOURNAL','data/secret.json','data/.npmrc.backup','data/KEY.PEM','data/build.out'])await fs.writeFile(path.join(work,file),'generated');
+ const initial=await initExercise(repo,work);
+ const tree=await exec('git',['--git-dir='+repo,'ls-tree','-r','--name-only',initial]);
+ assert.deepEqual(tree.stdout.trim().split(/\r?\n/),['.gitignore','app.js']);
+ const ignore=await fs.readFile(path.join(work,'.gitignore'),'utf8');assert.match(ignore,/local-output.txt/);assert.match(ignore,/Buglab: local and sensitive files/);
+}));
+
+test('pre-receive identifies a rejected SQLite path without exposing its contents',async()=>fixture(async root=>{
+ const {spawnSync}=await import('node:child_process');
+ const work=path.join(root,'work'),repo=path.join(root,'exercise.git');await fs.mkdir(work);await fs.writeFile(path.join(work,'app.js'),'export const value=1;');
+ const initial=await initExercise(repo,work);await fs.writeFile(path.join(work,'generated.sqlite'),'private-data');
+ const git=['--git-dir='+repo,'--work-tree='+work];
+ await exec('git',[...git,'add','-f','generated.sqlite']);
+ await exec('git',[...git,'-c','user.name=Test','-c','user.email=test@localhost','commit','-m','Accidental database']);
+ const sha=await head(repo),hook=path.join(repo,'hooks','pre-receive');
+ const result=spawnSync(process.platform==='win32'?'python':'python3',[hook],{cwd:repo,input:initial+' '+sha+' refs/heads/main\n',encoding:'utf8'});
+ assert.notEqual(result.status,0);assert.match(result.stderr,/generated\.sqlite/);assert.doesNotMatch(result.stderr,/private-data/);
+}));
+
+
+test('original root gitignore reaches generated exercises through ZIP import',async()=>fixture(async root=>{
+ const {importZip}=await import('./hosting.mjs');const {copyTree}=await import('./lib.mjs');
+ const zip=path.join(root,'source.zip'),project=path.join(root,'project'),work=path.join(root,'work'),repo=path.join(root,'exercise.git');await fs.mkdir(project);
+ await exec(process.platform==='win32'?'python':'python3',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],"w"); z.writestr("app.js","export const value = 1;"); z.writestr(".gitignore","cache.custom\\n"); z.writestr(".env","private"); z.close()',zip]);
+ await importZip(await fs.readFile(zip),project,'sample.zip');
+ await copyTree(path.join(project,'source'),work);
+ const initial=await initExercise(repo,work);
+ const ignore=await exec('git',['--git-dir='+repo,'show',initial+':.gitignore']);
+ assert.match(ignore.stdout,/cache.custom/);assert.match(ignore.stdout,/Buglab: local and sensitive files/);
+ await assert.rejects(fs.stat(path.join(work,'.env')));
+}));
+
+test('normal clone, edit and git add -A passes the push hook with local runtime files present',async()=>fixture(async root=>{
+ const {spawnSync}=await import('node:child_process');
+ const work=path.join(root,'work'),repo=path.join(root,'exercise.git'),clone=path.join(root,'clone');
+ await fs.mkdir(work);await fs.writeFile(path.join(work,'app.js'),'export const broken = true;');
+ const initial=await initExercise(repo,work);
+ const {createServer}=await import('node:http');const {serveGit}=await import('./hosting.mjs');
+ const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost');const suffix=url.pathname.endsWith('/info/refs')?'info/refs':'git-upload-pack';await serveGit(req,res,url,repo,suffix)}catch(e){res.writeHead(500);res.end(e.message)}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{await exec('git',['clone','http://127.0.0.1:'+server.address().port+'/exercise.git',clone])}finally{await new Promise(r=>server.close(r))}
+
+ await fs.mkdir(path.join(clone,'data'));await fs.mkdir(path.join(clone,'.next'));
+ for(const file of ['data/generated.sqlite','data/generated.SQLITE-shm','data/secret.json','.next/cache','next-env.d.ts','tsconfig.tsbuildinfo','.env.local'])await fs.writeFile(path.join(clone,file),'local only');
+ await fs.writeFile(path.join(clone,'app.js'),'export const broken = false;');
+ await exec('git',['-C',clone,'-c','core.ignoreCase=false','add','-A']);
+ const staged=await exec('git',['-C',clone,'diff','--cached','--name-only']);assert.equal(staged.stdout.trim(),'app.js');
+ await exec('git',['-C',clone,'-c','user.name=Test','-c','user.email=test@localhost','commit','-m','Fix bug']);
+ const sha=(await exec('git',['-C',clone,'rev-parse','HEAD'])).stdout.trim();
+ const result=spawnSync(process.platform==='win32'?'python':'python3',[path.join(repo,'hooks','pre-receive')],{cwd:clone,input:initial+' '+sha+' refs/heads/main\n',encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);assert.equal(await fs.readFile(path.join(clone,'data/generated.sqlite'),'utf8'),'local only');
+}));

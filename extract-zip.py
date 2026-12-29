@@ -20,7 +20,7 @@ with zipfile.ZipFile(archive) as z:
                 continue
             parts = parts[1:]
             name = "/".join(parts)
-        if any(p.startswith(".") for p in parts) or blocked.search(name): continue
+        if (name != ".gitignore" and any(p.startswith(".") for p in parts)) or blocked.search(name): continue
         mode = (item.external_attr >> 16) & 0o170000
         if mode not in (0, stat.S_IFREG, stat.S_IFDIR): raise ValueError("unsupported file")
         if item.is_dir(): continue

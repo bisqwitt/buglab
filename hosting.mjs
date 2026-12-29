@@ -97,10 +97,19 @@ export async function initExercise(repo,workspace){
  await git(['init','--bare','--initial-branch=main',repo]);const base=['--git-dir='+repo];
  for(const [key,value] of [['http.receivepack','true'],['receive.denyNonFastForwards','true'],['receive.denyDeletes','true'],['receive.maxInputSize','26214400'],['receive.fsckObjects','true'],['transfer.fsckObjects','true']])await git([...base,'config',key,value]);
  const work=[...base,'--work-tree='+workspace];
- await fs.writeFile(path.join(workspace,'.gitignore'),'node_modules/\n.next/\ndist/\nbuild/\ncoverage/\n.env*\n*.pem\n*.key\n');
+ const ignorePath=path.join(workspace,'.gitignore');
+ const existing=await fs.readFile(ignorePath,'utf8').catch(e=>{if(e.code==='ENOENT')return '';throw e});
+ const defaults=(await exec(process.platform==='win32'?'python':'python3',[fileURLToPath(new URL('./pre-receive.py',import.meta.url)),'--gitignore'],{timeout:10000,maxBuffer:20000,env:safeEnv(),windowsHide:true})).stdout.trim();
+ await fs.writeFile(ignorePath,existing.trimEnd()+'\n\n# Buglab: local and sensitive files\n'+defaults+'\n');
  await git([...work,'add','--all']);await git([...work,'-c','user.name=Buglab','-c','user.email=buglab@localhost','commit','-m','Start der Bugfix-Übung']);
- const hook=path.join(repo,'hooks','pre-receive');await fs.copyFile(new URL('./pre-receive.py',import.meta.url),hook);await fs.chmod(hook,0o755);
+ await installExerciseHook(repo);
  return head(repo);
+}
+// Refresh the hook atomically so existing exercises use the current policy too.
+export async function installExerciseHook(repo){
+ const hook=path.join(repo,'hooks','pre-receive'),temp=hook+'.'+uid();
+ try{await fs.copyFile(new URL('./pre-receive.py',import.meta.url),temp);await fs.chmod(temp,0o755);await fs.rename(temp,hook)}
+ finally{await fs.unlink(temp).catch(()=>{})}
 }
 export function gitRoute(route){return route.match(/^\/git\/([0-9a-f]{32})\/([0-9a-f]{32})\.git\/(info\/refs|git-upload-pack|git-receive-pack)$/)}
 export function allowedGitRequest(req,url,suffix){
