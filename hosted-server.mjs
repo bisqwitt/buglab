@@ -124,7 +124,7 @@ const server=http.createServer(async(req,res)=>{
  const authenticated=webAuth?await webAuth.authenticated(req,req.method==='GET'&&route==='/'?'/':null):passwordAuth.authenticated(req);
  if(!authenticated){if(req.method==='GET'&&(route==='/'||route==='/login')){await loginPage(res);return}send(res,401,{error:'Anmeldung erforderlich.'});return}
  if(req.method==='GET'&&route==='/login'){redirect(res,'/');return}
- if(req.method==='GET'&&['/','/style.css','/cloud.js'].includes(route)){
+ if(req.method==='GET'&&['/','/style.css','/cloud.js','/verification-panel.js'].includes(route)){
    const f=route==='/'?'cloud.html':route.slice(1);let content=await fs.readFile(path.join(app,'public',f),'utf8');if(f==='cloud.html')content=content.replace('__LOCAL_KEY__',key);
    res.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'});res.end(content);return
  }

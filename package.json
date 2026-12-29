@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test checks.mjs cloud-checks.mjs",
+    "test": "node --test checks.mjs cloud-checks.mjs verification-panel.test.mjs",
     "start:cloud": "node hosted-server.mjs"
   },
   "dependencies": {

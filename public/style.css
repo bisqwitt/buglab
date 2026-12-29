@@ -27,4 +27,28 @@
 @media(max-width:700px){.project-actions{width:100%}.project-actions .secondary,.project-actions .danger{flex:1}}
 .import-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px}.import-options button{display:grid;grid-template-columns:25px 1fr;align-items:center;gap:4px 9px;text-align:left;min-width:0;border:1px solid #39424e;border-radius:10px;padding:12px;background:#15191e;color:var(--text);font-size:13px;font-weight:600}.import-options button>span{grid-row:span 2;color:var(--muted);font:600 17px/1 Consolas,monospace}.import-options button small{grid-column:2;color:var(--muted);font-size:11px;font-weight:400}.import-options button[aria-pressed="true"]{border-color:#91b451;background:#222c1c}.import-options button[aria-pressed="true"]>span{color:var(--accent)}.import-options button:hover{border-color:var(--accent)}dialog .import-limit{border-top:1px solid var(--border);padding-top:12px;margin:16px 0 0;font-size:11px;color:var(--muted)}@media(max-width:390px){.import-options{gap:6px}.import-options button{padding:10px 7px;grid-template-columns:18px 1fr;gap:3px 5px}}
 
-.verification-progress{display:flex;align-items:center;gap:10px}.verification-progress .spinner{width:16px;height:16px}
+/* Separate the user's fix result from the regression test's setup. */
+.verification-panel .section-title{margin-bottom:14px}
+.fix-status{border:1px solid var(--border);background:#15181d;border-radius:9px;padding:14px;overflow-wrap:anywhere}
+.fix-status+.fix-status{margin-top:10px}
+.fix-status strong{display:block;font-size:15px;font-weight:650;line-height:1.35}
+.fix-status p,.fix-detail,.fix-setup p{color:var(--muted);font-size:12px;line-height:1.55;margin:6px 0 0}
+.fix-status.good{border-color:#34523e;background:#1d2e24;color:var(--good)}
+.fix-status.bad{border-color:#594043;background:#352428;color:var(--danger)}
+.fix-status.pending{border-color:#51422a;background:#28241c;color:var(--warning)}
+.fix-commit{display:block;color:var(--muted);font-size:11px;margin-top:9px}
+.fix-setup{margin:14px 0;padding:12px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.fix-setup summary{cursor:pointer;font-size:12px;color:var(--good);font-weight:600}
+.fix-setup .check-row{flex-wrap:wrap}
+.fix-actions{display:grid;gap:8px;margin-top:12px}
+.fix-actions .secondary{white-space:normal}
+.fix-refresh{border:0;background:transparent;color:var(--muted);font-size:12px;padding:6px}
+.fix-refresh:hover{color:var(--text)}
+.fix-manual h3{font-size:13px;margin:16px 0 8px}
+
+.fix-status-heading{display:flex;align-items:center;gap:9px}
+.spinner.fix-spinner{width:17px;height:17px;border-color:currentColor;border-right-color:transparent;border-bottom-color:transparent;flex-shrink:0}
+.fix-status.running{border-color:#78613a}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+
+.fix-request{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin-top:10px}
