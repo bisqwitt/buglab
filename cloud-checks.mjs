@@ -121,6 +121,8 @@ test('hosted login, repository naming, rename and confirmed delete protect works
  const invalid=await fetch(origin+'/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:'code=wrong',redirect:'manual'});assert.equal(invalid.status,401);
  const login=await fetch(origin+'/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code}),redirect:'manual'});assert.equal(login.status,303);
  const cookie=login.headers.get('set-cookie').split(';')[0];const workspace=await fetch(origin,{headers:{Cookie:cookie}});const dashboard=await workspace.text();assert.match(dashboard,/buglab-key/);
+ for(const response of [page,workspace])assert.equal(response.headers.get('referrer-policy'),'same-origin');
+ for(const Origin of ['null','https://other.example'])assert.equal((await fetch(origin+'/logout',{method:'POST',headers:{Origin,Cookie:cookie},redirect:'manual'})).status,403);
  const key=dashboard.match(/name="buglab-key" content="([0-9a-f]+)"/)[1];
  const headers={Cookie:cookie,Origin:origin,'x-buglab-key':key};
  const zip=path.join(root,'sample.zip');
